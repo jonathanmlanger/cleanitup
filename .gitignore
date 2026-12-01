@@ -8,3 +8,4 @@ transform/dbt_packages/
 transform/logs/
 logs/
 .pytest_cache/
+transform/.user.yml
