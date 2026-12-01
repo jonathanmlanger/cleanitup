@@ -1,0 +1,13 @@
+version: 2
+
+sources:
+  - name: raw
+    description: Untouched API payloads landed by the Python extractor (append-only).
+    schema: raw
+    tables:
+      - name: grouped_daily_bars
+        description: One row per API call to /v2/aggs/grouped. `payload` is the full JSON response.
+      - name: ticker_reference
+        description: One row per page of /v3/reference/tickers.
+      - name: pipeline_runs
+        description: Run log written by the orchestrator (status, stage that failed, error).

@@ -1,0 +1,34 @@
+name: ci
+
+# Every push and pull request runs the WHOLE pipeline against synthetic
+# fixture data in a throwaway local DuckDB file. No secrets, no cloud, and a
+# broken SQL model or quality rule is caught before it reaches production.
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PIPELINE_SOURCE: fixture
+      WAREHOUSE_PATH: ${{ github.workspace }}/data/ci.duckdb
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Unit + end-to-end tests
+        run: python -m pytest -v
+
+      - name: Pipeline smoke run on fixtures
+        run: |
+          python -m pipeline.run backfill --start "$(date -d '-45 days' +%F)" --end "$(date +%F)"

@@ -1,0 +1,99 @@
+name: pipeline
+
+on:
+  schedule:
+    # 11:17 UTC Tue-Sat = early morning in New York, after the previous
+    # session's end-of-day data is published. (Off the top of the hour because
+    # GitHub delays jobs scheduled at :00 when its queue is busy.)
+    - cron: "17 11 * * 2-6"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "daily = latest session + any gaps; backfill = a date range"
+        type: choice
+        options: [daily, backfill]
+        default: daily
+      date:
+        description: "daily only: re-pull one session (YYYY-MM-DD). Blank = automatic."
+        required: false
+      start:
+        description: "backfill only: first date (YYYY-MM-DD)"
+        required: false
+      end:
+        description: "backfill only: last date (YYYY-MM-DD)"
+        required: false
+
+# Never let two runs write to the warehouse at once.
+concurrency:
+  group: pipeline-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write   # to open an issue when a run fails
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PIPELINE_SOURCE: polygon
+      POLYGON_API_KEY: ${{ secrets.POLYGON_API_KEY }}
+      MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
+      WAREHOUSE_PATH: md:cleanitup
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run pipeline (extract -> load -> transform -> quality gates)
+        env:
+          MODE: ${{ inputs.mode || 'daily' }}
+          DATE: ${{ inputs.date }}
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
+        run: |
+          if [ "$MODE" = "backfill" ]; then
+            python -m pipeline.run backfill --start "$START" --end "$END"
+          elif [ -n "$DATE" ]; then
+            python -m pipeline.run daily --date "$DATE"
+          else
+            python -m pipeline.run daily
+          fi
+
+      - name: Keep dbt results for debugging
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbt-artifacts-${{ github.run_id }}
+          path: |
+            transform/target/run_results.json
+            transform/target/manifest.json
+            transform/logs/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Open (or update) an incident issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create pipeline-failure --color B60205 --description "Automated: scheduled pipeline run failed" 2>/dev/null || true
+          existing=$(gh issue list --label pipeline-failure --state open --json number --jq '.[0].number')
+          body="Run failed: $RUN_URL
+
+          Check the run's **Data quality** summary and the \`dbt-artifacts\` download.
+          To retry: Actions -> pipeline -> Run workflow (optionally with the failed date).
+          Close this issue once a run succeeds."
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --title "Pipeline run failed" --label pipeline-failure --body "$body"
+          fi

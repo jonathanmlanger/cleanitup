@@ -1,0 +1,55 @@
+version: 2
+
+models:
+  - name: fct_daily_bars
+    description: Trusted daily OHLCV bars. Grain is one row per ticker per trading session.
+    columns:
+      - name: bar_id
+        description: ticker|date. Proves the grain.
+        data_tests: [unique, not_null]
+      - name: ticker
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_tickers')
+                field: ticker
+      - name: trading_date
+        data_tests: [not_null]
+      - name: close_price
+        data_tests: [not_null]
+      - name: volume
+        data_tests: [not_null]
+    data_tests:
+      - expression_is_true:
+          name: fct_ohlc_is_internally_consistent
+          arguments:
+            expression: >
+              low_price > 0 and low_price <= high_price
+              and open_price  between low_price - {{ var('price_tolerance') }} and high_price + {{ var('price_tolerance') }}
+              and close_price between low_price - {{ var('price_tolerance') }} and high_price + {{ var('price_tolerance') }}
+
+  - name: dim_tickers
+    columns:
+      - name: ticker
+        data_tests: [unique, not_null]
+      - name: in_reference_data
+        description: False for tickers seen trading but missing from the latest reference snapshot.
+        data_tests:
+          - expression_is_true:
+              name: most_traded_tickers_have_reference_data
+              config: {severity: warn}
+              arguments:
+                expression: "in_reference_data"
+
+  - name: mart_penny_stock_movers
+    description: Latest session's biggest movers under $5 with enough dollar volume to matter.
+    columns:
+      - name: ticker
+        data_tests: [unique, not_null]
+
+  - name: mart_ticker_volatility
+    description: 20-day realized volatility and 14-day ATR% per ticker (needs at least 15 sessions).
+    columns:
+      - name: ticker
+        data_tests: [unique, not_null]

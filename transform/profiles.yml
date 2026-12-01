@@ -1,0 +1,11 @@
+# One profile serves both environments: WAREHOUSE_PATH is "md:<database>" for
+# MotherDuck in production (auth via the MOTHERDUCK_TOKEN env var) or a local
+# .duckdb file for development and CI.
+cleanitup:
+  target: prod
+  outputs:
+    prod:
+      type: duckdb
+      path: "{{ env_var('WAREHOUSE_PATH', '../data/warehouse.duckdb') }}"
+      schema: main
+      threads: 4

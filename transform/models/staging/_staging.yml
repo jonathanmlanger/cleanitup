@@ -1,0 +1,17 @@
+version: 2
+
+models:
+  - name: stg_polygon__daily_bars
+    description: >
+      One row per record in each API response, typed but NOT filtered. Columns
+      ending in `_raw` keep the original string so malformed values can be told
+      apart from missing ones.
+    columns:
+      - name: trading_date
+        data_tests: [not_null]
+
+  - name: stg_polygon__tickers
+    description: Latest ticker reference snapshot, one row per ticker.
+    columns:
+      - name: ticker
+        data_tests: [not_null, unique]

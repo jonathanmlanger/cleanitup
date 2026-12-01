@@ -1,0 +1,40 @@
+version: 2
+
+models:
+  - name: dq_rejected_bars
+    description: Quarantined records with the rules they broke and the original JSON.
+    columns:
+      - name: dq_failures
+        data_tests:
+          - expression_is_true:
+              name: rejected_rows_have_a_reason
+              arguments:
+                expression: "len(dq_failures) > 0"
+
+  - name: dq_daily_summary
+    description: Per-session scorecard (received / accepted / rejected / with warnings).
+    columns:
+      - name: trading_date
+        data_tests: [unique, not_null]
+    data_tests:
+      - expression_is_true:
+          name: row_counts_reconcile
+          arguments:
+            expression: "rows_received = rows_accepted + rows_rejected"
+      # Warn about ANY historical session over the threshold, but only block
+      # the run on the latest one (see tests/assert_latest_session_reject_rate.sql).
+      - expression_is_true:
+          name: historical_reject_rate_within_threshold
+          config: {severity: warn}
+          arguments:
+            expression: "reject_rate <= {{ var('max_reject_rate') }}"
+
+  - name: dq_failure_reasons
+    columns:
+      - name: reason
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [missing_ticker, malformed_ticker, non_numeric_value, missing_price,
+                         non_positive_price, high_below_low, ohlc_out_of_range, bad_volume,
+                         timestamp_mismatch, duplicate]

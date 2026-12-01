@@ -1,0 +1,13 @@
+version: 2
+
+models:
+  - name: int_daily_bars__validated
+    description: >
+      Staging rows plus one `fail_*` / `warn_*` flag per data-quality rule.
+      `dq_failures` lists the blocking rules a row broke; an empty list means
+      the row is accepted.
+    data_tests:
+      - expression_is_true:
+          name: every_staged_row_is_classified
+          arguments:
+            expression: "dq_failures is not null and dq_warnings is not null"

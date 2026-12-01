@@ -1,0 +1,38 @@
+name: cleanitup
+version: "1.0.0"
+config-version: 2
+profile: cleanitup
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  # Data-quality thresholds live in one place so they are easy to tune and review.
+  max_reject_rate: 0.05          # fail the run if >5% of the latest session's rows are rejected
+  min_row_ratio: 0.5             # fail if the latest session has <50% of the trailing average row count
+  max_staleness_days: 6          # fail if the newest clean session is older than this
+  suspect_move_threshold: 3.0    # flag (don't drop) a move beyond +300% (or the mirror-image -75%)
+  price_tolerance: 0.0001        # float slack when comparing open/close to the high-low range
+  penny_price_ceiling: 5.0       # SEC's working definition of a penny stock
+  min_dollar_volume: 50000       # ignore illiquid prints in the movers report
+
+models:
+  cleanitup:
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: table
+    marts:
+      +schema: marts
+      +materialized: table
+    quality:
+      +schema: quality
+      +materialized: table
+
+flags:
+  send_anonymous_usage_stats: false
