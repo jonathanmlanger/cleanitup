@@ -1,5 +1,5 @@
 dbt-core==1.12.7
 dbt-duckdb==1.11.1
-duckdb==2.0.1
+duckdb==1.5.6   # MotherDuck supports DuckDB versions on a delay; check before upgrading
 requests==2.34.2
 pytest==9.1.1
