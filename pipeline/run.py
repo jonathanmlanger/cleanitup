@@ -13,9 +13,12 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import shutil
+import subprocess
 import sys
 import uuid
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from . import load
@@ -61,12 +64,19 @@ def dates_to_extract(con, settings: Settings, args) -> list[date]:
 
 
 def run_dbt(settings: Settings, args_list: list[str]) -> bool:
-    from dbt.cli.main import dbtRunner
+    """Run dbt in its own process.
 
-    os.environ.setdefault("DBT_PROFILES_DIR", str(DBT_PROJECT_DIR))
-    os.environ["WAREHOUSE_PATH"] = settings.warehouse_path
-    result = dbtRunner().invoke([*args_list, "--project-dir", str(DBT_PROJECT_DIR)])
-    return bool(result.success)
+    Running it in-process shares DuckDB's per-process database cache with the
+    extract/load connections. MotherDuck refuses a second connection to the
+    same database with different settings, so isolation here is required, and
+    it mirrors how orchestrators (Airflow, Dagster) call dbt in production.
+    """
+    env = {**os.environ,
+           "DBT_PROFILES_DIR": os.environ.get("DBT_PROFILES_DIR", str(DBT_PROJECT_DIR)),
+           "WAREHOUSE_PATH": settings.warehouse_path}
+    dbt_exe = shutil.which("dbt", path=str(Path(sys.executable).parent)) or shutil.which("dbt") or "dbt"
+    result = subprocess.run([dbt_exe, *args_list, "--project-dir", str(DBT_PROJECT_DIR)], env=env)
+    return result.returncode == 0
 
 
 def write_step_summary(con) -> None:

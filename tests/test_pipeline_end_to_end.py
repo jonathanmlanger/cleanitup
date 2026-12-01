@@ -7,7 +7,6 @@ from pipeline.run import main
 
 
 def q(path, sql):
-    # Same config as the pipeline: dbt-duckdb keeps a read-write handle open in-process.
     with duckdb.connect(str(path)) as con:
         return con.execute(sql).fetchall()
 
