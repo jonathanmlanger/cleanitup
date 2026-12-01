@@ -47,6 +47,15 @@ def test_happy_path_then_quality_gate_blocks_a_bad_day(warehouse, monkeypatch):
     assert q(warehouse, "select status, failed_stage from raw.pipeline_runs "
                         "order by started_at desc limit 1")[0] == ("failed", "transform/quality")
 
+    # The live page export reflects the failure honestly.
+    from pipeline import export
+    with duckdb.connect(str(warehouse)) as con:
+        page = export.build_payload(con)
+    assert page["latest_run"]["status"] == "failed"
+    assert str(page["published"]["latest_published_session"]) == "2026-11-27"
+    assert str(page["latest_quality_session"]) == "2026-11-30"
+    assert page["penny_movers"] and page["failure_reasons"] and page["rejected_sample"]
+
     # 4. Upstream recovers; a plain re-run publishes the day.
     monkeypatch.delenv("FIXTURE_CHAOS")
     assert main(["--source", "fixture", "daily", "--date", "2026-11-30"]) == 0

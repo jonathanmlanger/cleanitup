@@ -8,6 +8,10 @@ instead of silently dropping them, and publishes analysis-ready tables to a
 penny stocks moved most yesterday, on unusual volume?"* and *"what is each
 ticker's 20-day realized volatility?"*
 
+**Live results:** https://jonathanmlanger.github.io/cleanitup/ is rebuilt after every run, including
+the failed ones, with the day's quality scorecard, quarantined records, penny-stock movers, and the dbt
+data-model docs.
+
 The interesting part is the messy data. Penny-stock and OTC feeds are full of
 things that look like errors but aren't (a +300% day), and things that look
 fine but aren't (a valid JSON response with half the rows missing). This
@@ -188,6 +192,27 @@ select * from raw.pipeline_runs order by started_at desc;
 To run live from a laptop, copy `.env.example` to `.env`, fill it in, and run
 `python -m pipeline.run daily`.
 
+## The live results page
+After every scheduled run, `pipeline/export.py` writes a small JSON file
+(top movers, volatility leaders, quality scorecards, a sample of quarantined
+records, recent runs) and the workflow publishes `site/` to GitHub Pages
+along with the static `dbt docs` site. The page is plain HTML and JavaScript
+with hand-drawn SVG charts, so there's no build step and no framework.
+
+It publishes even after a failed run, because that's when it's most useful:
+the banner says the run stopped at the quality gate, the movers still show the
+last good day, and the quarantine table shows exactly what the source sent.
+
+One-time setup: **Settings, then Pages, then Source: GitHub Actions.**
+
+Preview locally:
+```bash
+python -m pipeline.export
+```
+```bash
+python -m http.server -d site 8000
+```
+
 ## Project layout
 ```
 pipeline/            Python: extract, raw load, orchestration, run log
@@ -202,6 +227,8 @@ transform/           dbt project (all cleaning + validation is SQL)
   models/quality/      quarantine + scorecards
   tests/               blocking quality gates
   dbt_project.yml      all thresholds (vars)
+  export.py            JSON for the live results page
+site/                live results page (static HTML, published to GitHub Pages)
 tests/               pytest: client failure handling, scheduling, full end-to-end run
 .github/workflows/   pipeline.yml (scheduled prod), ci.yml (every push/PR)
 ```
@@ -213,5 +240,3 @@ tests/               pytest: client failure handling, scheduling, full end-to-en
 * Corporate-action awareness: a 1-for-50 reverse split looks like a +4,900%
   move. Polygon's splits endpoint could explain those instead of just flagging
   them.
-* Publish `dbt docs` (lineage graph and column docs) to GitHub Pages.
-* A small dashboard on top of the marts.

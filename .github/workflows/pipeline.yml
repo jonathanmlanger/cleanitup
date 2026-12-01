@@ -36,6 +36,8 @@ jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      site_ready: ${{ steps.export.outcome == 'success' }}
     env:
       PIPELINE_SOURCE: polygon
       POLYGON_API_KEY: ${{ secrets.POLYGON_API_KEY }}
@@ -67,6 +69,29 @@ jobs:
             python -m pipeline.run daily
           fi
 
+      # ---- Live results page (GitHub Pages) -------------------------------
+      # Runs even when the pipeline failed: the page then says so and keeps
+      # showing the last good day, which is what the quality gate guarantees.
+      - name: Export results for the live page
+        id: export
+        if: always()
+        run: python -m pipeline.export
+
+      - name: Build dbt docs (data model + lineage graph)
+        if: always() && steps.export.outcome == 'success'
+        env:
+          DBT_PROFILES_DIR: transform
+        run: |
+          dbt docs generate --project-dir transform --static
+          mkdir -p site/docs
+          cp transform/target/static_index.html site/docs/index.html
+
+      - name: Package the site
+        if: always() && steps.export.outcome == 'success'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
       - name: Keep dbt results for debugging
         if: always()
         uses: actions/upload-artifact@v4
@@ -97,3 +122,18 @@ jobs:
           else
             gh issue create --title "Pipeline run failed" --label pipeline-failure --body "$body"
           fi
+
+  publish-site:
+    needs: run
+    # Publish whenever a fresh export exists, including after a failed run.
+    if: always() && needs.run.outputs.site_ready == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

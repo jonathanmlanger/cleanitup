@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market Data Pipeline · Jonathan Langer</title>
+<meta name="description" content="Live results from a daily market-data pipeline: penny-stock movers, volatility, and the data-quality checks that guard them.">
+<link rel="icon" href="https://jonathanlanger.com/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Tokens shared with jonathanlanger.com, plus chart colors validated for
+   colorblind separation and contrast against these surfaces. */
+:root{
+  --paper:#F6F7F9; --surface:#FFFFFF; --ink:#1B2631; --muted:#56626F; --line:#D9DEE4;
+  --build:#28598A; --build-soft:#DFE9F4; --focus:#28598A;
+  --grid:#E7EAEE; --axis:#C2C8CF;
+  --series-1:#2370cd; --series-2:#c97a0a; --critical:#dc3c3d;
+  --up:#006c10; --down:#B23B3B; --good:#0a8a1f;
+  --good-soft:#E2EFE3; --bad-soft:#F8E3E3; --note-soft:#F5E9D6; --note:#7A4E0E;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --paper:#141A20; --surface:#1B232B; --ink:#E7ECF0; --muted:#A3AFBA; --line:#2E3944;
+    --build:#7FB0E0; --build-soft:#1E3247; --focus:#7FB0E0;
+    --grid:#26303A; --axis:#45515D;
+    --series-1:#519ced; --series-2:#d28e05; --critical:#dc3c3d;
+    --up:#53c556; --down:#E07A7A; --good:#53c556;
+    --good-soft:#1F3324; --bad-soft:#3A2224; --note-soft:#3A2D1A; --note:#E0A64F;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --paper:#141A20; --surface:#1B232B; --ink:#E7ECF0; --muted:#A3AFBA; --line:#2E3944;
+  --build:#7FB0E0; --build-soft:#1E3247; --focus:#7FB0E0;
+  --grid:#26303A; --axis:#45515D;
+  --series-1:#519ced; --series-2:#d28e05; --critical:#dc3c3d;
+  --up:#53c556; --down:#E07A7A; --good:#53c556;
+  --good-soft:#1F3324; --bad-soft:#3A2224; --note-soft:#3A2D1A; --note:#E0A64F;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 1.0625rem/1.6 "Public Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
+h1,h2,h3{font-family:"Newsreader",Georgia,"Times New Roman",serif;font-weight:500;line-height:1.15;margin:0}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px;border-radius:4px}
+.wrap{max-width:1080px;margin:0 auto;padding:0 1.5rem}
+@media (max-width:600px){.wrap{padding:0 1rem} nav ul{gap:.4rem 1rem} nav a{font-size:.88rem} header.site .wrap{padding-top:1.25rem}}
+
+header.site .wrap{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding-top:2rem;flex-wrap:wrap}
+.brand{font-family:"Newsreader",Georgia,serif;font-size:1.35rem;text-decoration:none;font-weight:600}
+nav ul{list-style:none;display:flex;gap:1.5rem;margin:0;padding:0;flex-wrap:wrap}
+nav a{text-decoration:none;color:var(--muted);font-weight:500;font-size:.95rem}
+nav a:hover{color:var(--ink)}
+
+.hero{padding:3rem 0 1.5rem}
+.eyebrow{color:var(--build);font-weight:600;font-size:.85rem;letter-spacing:.06em;text-transform:uppercase;margin:0 0 .6rem}
+.hero h1{font-size:clamp(2.1rem,4.5vw,3.1rem);letter-spacing:-.01em;max-width:22ch}
+.lede{color:var(--muted);max-width:62ch;margin:1.1rem 0 0}
+
+.banner{display:flex;gap:.75rem;align-items:flex-start;padding:.85rem 1.1rem;border-radius:8px;margin:1.25rem 0 0;font-size:.95rem;line-height:1.5;max-width:780px}
+.banner .icon{flex:none;width:1.4rem;height:1.4rem;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:.8rem;color:#fff;margin-top:.05rem}
+.banner.good{background:var(--good-soft)} .banner.good .icon{background:var(--good)}
+.banner.bad{background:var(--bad-soft)} .banner.bad .icon{background:var(--critical)}
+.banner.note{background:var(--note-soft)} .banner.note .icon{background:var(--note);color:var(--surface)}
+.banner strong{font-weight:600}
+.banner .sub{color:var(--muted);display:block}
+
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:1rem;margin:2rem 0 0}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:1rem 1.1rem}
+.tile .label{color:var(--muted);font-size:.85rem;font-weight:500}
+.tile .value{font-size:1.65rem;font-weight:600;line-height:1.2;margin-top:.25rem}
+.tile .note{color:var(--muted);font-size:.82rem;margin-top:.2rem}
+
+section.block{padding:2.75rem 0 0}
+section.block > .wrap > h2{font-size:clamp(1.6rem,3vw,2rem)}
+.intro{color:var(--muted);max-width:68ch;margin:.5rem 0 1.25rem}
+.grid2{display:grid;grid-template-columns:1.4fr 1fr;gap:1rem}
+@media (max-width:860px){.grid2{grid-template-columns:1fr}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:1.1rem 1.2rem 1rem;min-width:0}
+.card-head{display:flex;justify-content:space-between;align-items:baseline;gap:.75rem;flex-wrap:wrap}
+.card h3{font-family:"Public Sans",system-ui,sans-serif;font-size:1rem;font-weight:600}
+.card .sub{color:var(--muted);font-size:.85rem;margin:.15rem 0 .6rem}
+.toggle-table{background:none;border:1px solid var(--line);color:var(--muted);border-radius:6px;font:500 .8rem/1 "Public Sans",system-ui,sans-serif;padding:.4rem .6rem;cursor:pointer}
+.toggle-table:hover{color:var(--ink);border-color:var(--axis)}
+.legend{display:flex;gap:1.1rem;flex-wrap:wrap;font-size:.82rem;color:var(--muted);margin:.2rem 0 .4rem}
+.legend span{display:inline-flex;align-items:center;gap:.4rem}
+.legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.chart{position:relative;width:100%}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart text{font-family:"Public Sans",system-ui,sans-serif;fill:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.chart text.val{fill:var(--ink);font-weight:500}
+.chart .hit{fill:transparent;cursor:default}
+.chart .hit:focus{outline:none}
+.chart .mark{transition:opacity .12s}
+.chart g.on .mark{opacity:.78}
+.empty{color:var(--muted);font-size:.9rem;padding:1rem 0}
+
+.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -.2rem}
+table{width:100%;border-collapse:collapse;font-size:.9rem;font-variant-numeric:tabular-nums}
+th{text-align:left;font-weight:600;color:var(--muted);font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;padding:.5rem .55rem;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:.5rem .55rem;border-bottom:1px solid var(--grid);white-space:nowrap}
+tr:last-child td{border-bottom:none}
+td.num,th.num{text-align:right}
+.tk{font-weight:600}
+.badge{display:inline-block;font-size:.7rem;font-weight:600;padding:.1rem .4rem;border-radius:4px;background:var(--build-soft);color:var(--build);margin-left:.4rem;vertical-align:1px}
+.flag{display:inline-flex;gap:.3rem;align-items:center;font-size:.78rem;font-weight:600;color:var(--note);background:var(--note-soft);padding:.1rem .45rem;border-radius:4px}
+.up{color:var(--up)} .down{color:var(--down)}
+.null{color:var(--critical);font-weight:600}
+.reason{display:inline-block;font-size:.75rem;padding:.05rem .4rem;border-radius:4px;background:var(--bad-soft);margin:0 .25rem .15rem 0}
+.status-ok{color:var(--good);font-weight:600} .status-bad{color:var(--critical);font-weight:600}
+.caption{color:var(--muted);font-size:.82rem;margin:.75rem 0 0}
+
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1rem;counter-reset:s;margin:0;padding:0;list-style:none}
+.steps li{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:1rem 1.1rem;font-size:.93rem;color:var(--muted)}
+.steps li strong{display:block;color:var(--ink);font-size:1rem;margin-bottom:.25rem}
+.steps li strong::before{counter-increment:s;content:counter(s) ". ";color:var(--build)}
+.btns{display:flex;gap:.75rem;flex-wrap:wrap;margin-top:1.5rem}
+.btn{display:inline-block;padding:.7rem 1.15rem;border-radius:6px;text-decoration:none;font-weight:600;font-size:.95rem;border:1.5px solid var(--ink)}
+.btn.primary{background:var(--ink);color:var(--paper)}
+.btn:hover{opacity:.85}
+
+footer{padding:3rem 0 2.5rem;color:var(--muted);font-size:.85rem}
+footer .wrap{border-top:1px solid var(--line);padding-top:1.25rem;display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+
+#tip{position:fixed;pointer-events:none;z-index:10;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:.5rem .7rem;font-size:.82rem;line-height:1.45;box-shadow:0 4px 16px rgba(0,0,0,.12);opacity:0;transition:opacity .08s;max-width:260px}
+#tip.on{opacity:1}
+#tip .t-head{color:var(--muted);font-size:.78rem;margin-bottom:.15rem}
+#tip .t-row{display:flex;align-items:center;gap:.45rem}
+#tip .t-key{width:12px;height:3px;border-radius:2px;flex:none}
+#tip .t-val{font-weight:600;color:var(--ink)}
+#tip .t-lbl{color:var(--muted)}
+.loading{color:var(--muted);padding:3rem 0}
+</style>
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="https://jonathanlanger.com/">Jonathan Langer</a>
+    <nav aria-label="Page">
+      <ul>
+        <li><a href="#quality">Data quality</a></li>
+        <li><a href="#movers">Movers</a></li>
+        <li><a href="#volatility">Volatility</a></li>
+        <li><a href="#how">How it works</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap">
+      <p class="eyebrow">Data engineering project · updated every trading day</p>
+      <h1>A market data pipeline that doesn’t trust its source</h1>
+      <p class="lede">Each morning an automated pipeline downloads the previous day’s prices for every US stock, including the thinly traded penny stocks where data is messiest. It checks every record against data-quality rules, sets bad ones aside with a reason, and only publishes when the day passes its quality gates. Everything below is produced by that run.</p>
+      <div id="status"></div>
+      <div class="tiles" id="tiles"><div class="loading">Loading the latest run…</div></div>
+    </div>
+  </section>
+
+  <section class="block" id="quality">
+    <div class="wrap">
+      <h2>Data quality</h2>
+      <p class="intro">Every record is checked before anything is published. If too many records from one day fail, the pipeline stops and the tables below keep showing the last good day.</p>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-head"><h3>Share of records quarantined, by trading day</h3><button class="toggle-table" data-for="reject">Show table</button></div>
+          <p class="sub" id="reject-sub"></p>
+          <div class="legend" id="reject-legend"></div>
+          <div class="chart" id="reject"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Why records were quarantined</h3><button class="toggle-table" data-for="reasons">Show table</button></div>
+          <p class="sub" id="reasons-sub"></p>
+          <div class="chart" id="reasons"></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:1rem">
+        <h3>Quarantined records, exactly as the source sent them</h3>
+        <p class="sub" id="sample-sub"></p>
+        <div class="tbl-wrap" id="sample"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="movers">
+    <div class="wrap">
+      <h2>Penny stock movers</h2>
+      <p class="intro" id="movers-intro">Biggest one-day moves among stocks under $5 with enough trading to matter.</p>
+      <div class="card">
+        <div class="tbl-wrap" id="movers-table"></div>
+        <p class="caption">Relative volume compares the day’s volume with the stock’s own 20-day average (×2.0 = twice as busy as usual). <span class="flag">⚑ Review</span> marks a move above +300% or below −75%. Penny stocks really do move like that, so these are flagged for a person to check rather than deleted.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="volatility">
+    <div class="wrap">
+      <h2>Volatility leaders</h2>
+      <p class="intro">How wildly each stock has swung over the last 20 trading days, as annualised volatility. Flagged moves are left out so one bad price can’t distort the number.</p>
+      <div class="card">
+        <div class="card-head"><h3>20-day realized volatility, annualised</h3><button class="toggle-table" data-for="vol">Show table</button></div>
+        <p class="sub" id="vol-sub"></p>
+        <div class="legend" id="vol-legend"></div>
+        <div class="chart" id="vol"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="runs">
+    <div class="wrap">
+      <h2>Recent pipeline runs</h2>
+      <p class="intro">Every run is logged, including the ones that fail and why.</p>
+      <div class="card"><div class="tbl-wrap" id="runs-table"></div></div>
+    </div>
+  </section>
+
+  <section class="block" id="how">
+    <div class="wrap">
+      <h2>How it works</h2>
+      <p class="intro">Python for extraction, SQL (dbt) for every cleaning and validation rule, MotherDuck as the cloud warehouse, and GitHub Actions for scheduling, testing, alerts and this page.</p>
+      <ol class="steps">
+        <li><strong>Extract</strong>Downloads one file covering every US stock from the Polygon.io API. Retries on rate limits and outages, and automatically fills in any day a previous run missed.</li>
+        <li><strong>Land raw</strong>Stores the response exactly as received, so any day can be reprocessed when the cleaning rules change.</li>
+        <li><strong>Validate</strong>Ten SQL rules catch missing or malformed values, impossible prices, duplicates and stale records. Failures are quarantined with a reason, not dropped.</li>
+        <li><strong>Gate, then publish</strong>If more than 5% of a day fails, or the day looks truncated, nothing is published and an issue is opened automatically.</li>
+      </ol>
+      <div class="btns" id="links">
+        <a class="btn primary" id="repo-link" href="https://github.com/jonathanmlanger/cleanitup">View the code</a>
+        <a class="btn" href="docs/">Explore the data model</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span id="foot-source">Market data: Polygon.io. Not investment advice.</span>
+    <span id="foot-updated"></span>
+  </div>
+</footer>
+
+<div id="tip" role="tooltip" aria-hidden="true"></div>
+
+<script>
+"use strict";
+// ---------- helpers (all data goes in via textContent, never innerHTML) ----------
+const $ = (id) => document.getElementById(id);
+function el(tag, attrs = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === "class") n.className = v; else if (k === "text") n.textContent = v; else n.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null) n.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return n;
+}
+const SVGNS = "http://www.w3.org/2000/svg";
+function s(tag, attrs = {}) {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v != null) n.setAttribute(k, v);
+  return n;
+}
+const nf = new Intl.NumberFormat("en-US");
+const cf = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const int = (v) => (v == null ? "–" : nf.format(Math.round(v)));
+const compact = (v) => (v == null ? "–" : cf.format(v));
+const money = (v) => (v == null ? "–" : "$" + cf.format(v));
+const price = (v) => (v == null ? "–" : "$" + (v < 1 ? v.toFixed(4) : v.toFixed(2)));
+const pct1 = (v) => (v == null ? "–" : v.toFixed(1) + "%");
+const signed = (v) => (v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + "%");
+const dayFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const longDay = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const d = (iso) => (iso ? new Date(iso + "T00:00:00Z") : null);
+const when = (iso) => (iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "–");
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+// ---------- tooltip ----------
+const tip = $("tip");
+function showTip(evt, head, rows) {
+  tip.replaceChildren(el("div", { class: "t-head", text: head }),
+    ...rows.map(r => el("div", { class: "t-row" },
+      r.color ? el("span", { class: "t-key", style: `background:${r.color}` }) : null,
+      el("span", { class: "t-val", text: r.value }), el("span", { class: "t-lbl", text: r.label }))));
+  let x, y;
+  if (evt.type === "focus") { const b = evt.target.getBoundingClientRect(); x = b.right; y = b.top; }
+  else { x = evt.clientX; y = evt.clientY; }
+  tip.classList.add("on");
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(Math.max(8, x + 14), innerWidth - w - 8) + "px";
+  tip.style.top = Math.max(8, y - h - 12) + "px";
+}
+const hideTip = () => tip.classList.remove("on");
+
+function wireHover(g, hit, fn) {
+  hit.setAttribute("tabindex", "0");
+  const on = (e) => { g.classList.add("on"); fn(e); };
+  const off = () => { g.classList.remove("on"); hideTip(); };
+  hit.addEventListener("pointermove", on); hit.addEventListener("pointerleave", off);
+  hit.addEventListener("focus", on); hit.addEventListener("blur", off);
+}
+
+// Bar with 4px rounded data-end, square at the baseline.
+function colPath(x, y0, w, h) {          // vertical, grows up from y0
+  const r = Math.min(4, w / 2, h);
+  return `M${x},${y0} V${y0 - h + r} Q${x},${y0 - h} ${x + r},${y0 - h} H${x + w - r} Q${x + w},${y0 - h} ${x + w},${y0 - h + r} V${y0} Z`;
+}
+function barPath(x0, y, len, h) {        // horizontal, grows right from x0
+  const r = Math.min(4, h / 2, len);
+  return `M${x0},${y} H${x0 + len - r} Q${x0 + len},${y} ${x0 + len},${y + r} V${y + h - r} Q${x0 + len},${y + h} ${x0 + len - r},${y + h} H${x0} Z`;
+}
+function niceMax(v) {
+  if (v <= 0) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v))), m = v / p;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
+}
+
+// ---------- charts ----------
+function rejectChart(host, rows, gate) {
+  host.replaceChildren();
+  if (!rows.length) return host.append(el("div", { class: "empty", text: "No sessions yet." }));
+  const W = host.clientWidth, H = 230, m = { t: 14, r: 8, b: 26, l: 38 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const vals = rows.map(r => r.reject_rate * 100);
+  const yMax = niceMax(Math.max(gate * 100 * 1.4, ...vals));
+  const y = (v) => m.t + ih - (v / yMax) * ih;
+  const band = iw / rows.length, bw = Math.max(2, Math.min(24, band - 2));
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Quarantine rate per trading day" });
+  for (let i = 0; i <= 4; i++) {
+    const v = (yMax / 4) * i;
+    svg.append(s("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: i ? css("--grid") : css("--axis"), "stroke-width": 1 }));
+    const t = s("text", { x: m.l - 6, y: y(v) + 4, "text-anchor": "end" }); t.textContent = (v % 1 ? v.toFixed(1) : v) + "%"; svg.append(t);
+  }
+  const every = Math.ceil(rows.length / Math.max(2, Math.floor(iw / 62)));
+  rows.forEach((r, i) => {
+    const v = vals[i], over = r.reject_rate > gate, x = m.l + i * band + (band - bw) / 2;
+    const g = s("g");
+    g.append(s("path", { class: "mark", d: colPath(x, y(0), bw, Math.max(0, y(0) - y(v))), fill: over ? css("--critical") : css("--series-1") }));
+    const hit = s("rect", { class: "hit", x: m.l + i * band, y: m.t, width: band, height: ih, "aria-label": `${r.trading_date}: ${v.toFixed(2)}% quarantined` });
+    wireHover(g, hit, (e) => showTip(e, longDay.format(d(r.trading_date)), [
+      { value: v.toFixed(2) + "%", label: over ? "quarantined · over gate, not published" : "quarantined", color: over ? css("--critical") : css("--series-1") },
+      { value: int(r.rows_rejected), label: `of ${int(r.rows_received)} records` }]));
+    g.append(hit); svg.append(g);
+    if (i % every === 0 || i === rows.length - 1 && (rows.length - 1) % every > every / 2) {
+      const t = s("text", { x: m.l + i * band + band / 2, y: H - 6, "text-anchor": "middle" }); t.textContent = dayFmt.format(d(r.trading_date)); svg.append(t);
+    }
+  });
+  // gate reference line, labelled directly
+  svg.append(s("line", { x1: m.l, x2: W - m.r, y1: y(gate * 100), y2: y(gate * 100), stroke: css("--critical"), "stroke-width": 1.5 }));
+  const gl = s("text", { x: m.l + 4, y: y(gate * 100) - 5, "text-anchor": "start", class: "val" }); gl.textContent = `${gate * 100}% gate`; svg.append(gl);
+  host.append(svg);
+}
+
+function hbarChart(host, rows, { label, value, fmt, color, aria, tipRows, maxRows = 15 }) {
+  host.replaceChildren();
+  rows = rows.slice(0, maxRows);
+  if (!rows.length) return host.append(el("div", { class: "empty", text: "Nothing to show for this session. Every record passed." }));
+  const W = host.clientWidth, rowH = 26, bh = 16, H = rows.length * rowH + 4;
+  const meas = s("svg"); host.append(meas);
+  const probe = s("text", { style: "font:11px 'Public Sans',system-ui,sans-serif" }); meas.append(probe);
+  let lw = 0; for (const r of rows) { probe.textContent = label(r); lw = Math.max(lw, probe.getComputedTextLength()); }
+  probe.textContent = fmt(Math.max(...rows.map(value))); const vw = probe.getComputedTextLength() + 10;
+  meas.remove();
+  const x0 = Math.ceil(lw) + 10, iw = Math.max(40, W - x0 - vw - 4);
+  const max = Math.max(...rows.map(value)) || 1;
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": aria });
+  svg.append(s("line", { x1: x0, x2: x0, y1: 0, y2: H, stroke: css("--axis"), "stroke-width": 1 }));
+  rows.forEach((r, i) => {
+    const yy = i * rowH + (rowH - bh) / 2, len = Math.max(2, (value(r) / max) * iw);
+    const g = s("g");
+    const lt = s("text", { x: x0 - 8, y: yy + bh / 2 + 4, "text-anchor": "end" }); lt.textContent = label(r); g.append(lt);
+    g.append(s("path", { class: "mark", d: barPath(x0, yy, len, bh), fill: color(r) }));
+    const vt = s("text", { x: x0 + len + 6, y: yy + bh / 2 + 4, class: "val" }); vt.textContent = fmt(value(r)); g.append(vt);
+    const hit = s("rect", { class: "hit", x: 0, y: i * rowH, width: W, height: rowH, "aria-label": `${label(r)}: ${fmt(value(r))}` });
+    wireHover(g, hit, (e) => showTip(e, label(r), tipRows(r)));
+    g.append(hit); svg.append(g);
+  });
+  host.append(svg);
+}
+
+function table(cols, rows) {
+  return el("table", {},
+    el("thead", {}, el("tr", {}, cols.map(c => el("th", { class: c.num ? "num" : null, scope: "col", text: c.h })))),
+    el("tbody", {}, rows.map(r => el("tr", {}, cols.map(c => {
+      const v = c.v(r);
+      return el("td", { class: [c.num ? "num" : "", c.cls ? c.cls(r) : ""].join(" ").trim() || null }, v instanceof Node ? v : String(v));
+    })))));
+}
+
+// Chart <-> table toggles (the table view keeps every value reachable without hover).
+const views = {};
+function registerView(id, drawChart, buildTable) {
+  views[id] = { drawChart, buildTable, showing: "chart" };
+  drawChart();
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest(".toggle-table"); if (!b) return;
+  const v = views[b.dataset.for]; if (!v) return;
+  const host = $(b.dataset.for);
+  if (v.showing === "chart") { host.replaceChildren(el("div", { class: "tbl-wrap" }, v.buildTable())); v.showing = "table"; b.textContent = "Show chart"; }
+  else { v.showing = "chart"; v.drawChart(); b.textContent = "Show table"; }
+});
+
+// ---------- page ----------
+function legend(host, items) {
+  host.replaceChildren(...items.map(([c, t]) => el("span", {}, el("i", { style: `background:${c}` }), t)));
+}
+
+function render(data) {
+  const gate = data.thresholds.max_reject_rate;
+  const run = data.latest_run || {};
+  const pub = data.published || {};
+  const pubDay = pub.latest_published_session ? longDay.format(d(pub.latest_published_session)) : "–";
+  const synthetic = data.data_source === "fixture";
+
+  // status banners
+  const st = $("status"); st.replaceChildren();
+  if (synthetic) st.append(el("div", { class: "banner note", role: "note" }, el("span", { class: "icon", "aria-hidden": "true", text: "i" }),
+    el("div", {}, el("strong", { text: "Demo data. " }), "This build uses synthetic prices with realistic defects injected, so every ticker starts with ZZ. The live version runs the same code against the real market feed.")));
+  if (run.status === "success") {
+    st.append(el("div", { class: "banner good", role: "status" }, el("span", { class: "icon", "aria-hidden": "true", text: "✓" }),
+      el("div", {}, el("strong", { text: "Last run succeeded. " }), `${when(run.finished_at)}. Showing data for ${pubDay}.`)));
+  } else if (run.status === "failed") {
+    const atGate = (run.failed_stage || "").includes("quality");
+    st.append(el("div", { class: "banner bad", role: "status" }, el("span", { class: "icon", "aria-hidden": "true", text: "!" }),
+      el("div", {}, el("strong", { text: atGate ? "Last run stopped at the quality gate. " : "Last run failed while downloading data. " }),
+        `${when(run.finished_at)}. ` + (atGate
+          ? `Too many records from ${longDay.format(d(data.latest_quality_session))} failed validation, so it was not published. Tables still show the last good day, ${pubDay}.`
+          : `Tables still show the last good day, ${pubDay}. The next run will fill the gap automatically.`),
+        el("span", { class: "sub", text: "This is the pipeline working as designed: bad data is held back, and an issue is opened for review." }))));
+  }
+
+  // tiles
+  const sc = data.quality_scorecard, latest = sc[sc.length - 1] || {};
+  const tile = (label, value, note) => el("div", { class: "tile" }, el("div", { class: "label", text: label }), el("div", { class: "value", text: value }), note ? el("div", { class: "note", text: note }) : null);
+  $("tiles").replaceChildren(
+    tile("Latest published day", pub.latest_published_session ? dayFmt.format(d(pub.latest_published_session)) : "–", pub.latest_published_session ? longDay.format(d(pub.latest_published_session)).split(",")[0] : null),
+    tile("Tickers tracked", int(pub.tickers_tracked), "stocks, ETFs, OTC"),
+    tile("Records checked", int(latest.rows_received), latest.trading_date ? "on " + dayFmt.format(d(latest.trading_date)) : null),
+    tile("Quarantined", int(latest.rows_rejected), latest.reject_rate != null ? `${(latest.reject_rate * 100).toFixed(2)}% · gate is ${gate * 100}%` : null),
+    tile("Clean rows in warehouse", compact(pub.clean_rows_total), `${int(pub.sessions_published)} trading days`));
+
+  // quality: reject rate chart
+  $("reject-sub").textContent = `Last ${sc.length} trading days. Bars above the line exceed the ${gate * 100}% gate, and that day is held back.`;
+  legend($("reject-legend"), [[css("--series-1"), "Within gate, published"], [css("--critical"), "Over gate, not published"]]);
+  registerView("reject", () => rejectChart($("reject"), sc, gate), () => table([
+    { h: "Day", v: r => longDay.format(d(r.trading_date)) },
+    { h: "Received", num: 1, v: r => int(r.rows_received) },
+    { h: "Quarantined", num: 1, v: r => int(r.rows_rejected) },
+    { h: "Rate", num: 1, v: r => (r.reject_rate * 100).toFixed(2) + "%" },
+    { h: "Published", v: r => r.reject_rate > gate ? "No, over gate" : "Yes" }], [...sc].reverse()));
+
+  // quality: reasons
+  const rs = data.failure_reasons, reasonDay = data.latest_quality_session ? longDay.format(d(data.latest_quality_session)) : "";
+  $("reasons-sub").textContent = `Records failing each rule on ${reasonDay}. One record can fail more than one rule.`;
+  const nice = (r) => r.replaceAll("_", " ");
+  registerView("reasons", () => hbarChart($("reasons"), rs, {
+    label: r => nice(r.reason), value: r => r.rows_failed, fmt: int, color: () => css("--series-1"),
+    aria: "Quarantined records by rule", tipRows: r => [{ value: int(r.rows_failed), label: "records", color: css("--series-1") }] }),
+    () => table([{ h: "Rule", v: r => nice(r.reason) }, { h: "Records", num: 1, v: r => int(r.rows_failed) }], rs));
+
+  // quality: raw sample
+  $("sample-sub").textContent = `A sample from ${reasonDay}. Values shown as null were missing in the original data, and the tags show which rules each record broke.`;
+  const raw = (k) => (r) => r[k] == null ? el("span", { class: "null", text: "null" }) : r[k];
+  $("sample").replaceChildren(data.rejected_sample.length ? table([
+    { h: "Ticker as sent", v: r => r.ticker_raw == null ? el("span", { class: "null", text: "null" }) : JSON.stringify(r.ticker_raw) },
+    { h: "Rules broken", v: r => el("span", {}, r.dq_failures.map(f => el("span", { class: "reason", text: nice(f) }))) },
+    { h: "Open", num: 1, v: raw("open_raw") }, { h: "High", num: 1, v: raw("high_raw") },
+    { h: "Low", num: 1, v: raw("low_raw") }, { h: "Close", num: 1, v: raw("close_raw") },
+    { h: "Volume", num: 1, v: raw("volume_raw") }], data.rejected_sample)
+    : el("div", { class: "empty", text: "No records were quarantined on this day." }));
+
+  // movers
+  $("movers-intro").textContent = `Biggest one-day moves on ${pubDay} among stocks under $${data.thresholds.penny_price_ceiling} that traded at least ${money(data.thresholds.min_dollar_volume)}.`;
+  const arrow = (v) => el("span", { class: v > 0 ? "up" : v < 0 ? "down" : null }, (v > 0 ? "▲ " : v < 0 ? "▼ " : "") + signed(v));
+  $("movers-table").replaceChildren(data.penny_movers.length ? table([
+    { h: "#", num: 1, v: r => r.move_rank },
+    { h: "Ticker", v: r => el("span", {}, el("span", { class: "tk", text: r.ticker }), r.is_otc ? el("span", { class: "badge", text: "OTC" }) : null) },
+    { h: "Close", num: 1, v: r => price(r.close_price) },
+    { h: "Change", num: 1, v: r => arrow(r.pct_change) },
+    { h: "Gap at open", num: 1, v: r => signed(r.gap_pct) },
+    { h: "Day range", num: 1, v: r => pct1(r.intraday_range_pct) },
+    { h: "Rel. volume", num: 1, v: r => r.relative_volume == null ? "–" : "×" + r.relative_volume.toFixed(1) },
+    { h: "$ volume", num: 1, v: r => money(r.dollar_volume) },
+    { h: "", v: r => r.is_suspect_move ? el("span", { class: "flag", text: "⚑ Review" }) : "" }], data.penny_movers)
+    : el("div", { class: "empty", text: "No qualifying movers for this session." }));
+
+  // volatility
+  const vl = data.volatility_leaders;
+  $("vol-sub").textContent = `Top ${Math.min(15, vl.length)} as of ${pubDay}, among stocks averaging at least ${money(data.thresholds.min_dollar_volume)} a day.`;
+  legend($("vol-legend"), [[css("--series-2"), `Penny stock (under $${data.thresholds.penny_price_ceiling})`], [css("--series-1"), "Other"]]);
+  const vColor = r => r.is_penny_stock ? css("--series-2") : css("--series-1");
+  registerView("vol", () => hbarChart($("vol"), vl, {
+    label: r => r.ticker, value: r => r.realized_vol_20d_annualised_pct, fmt: v => nf.format(Math.round(v)) + "%", color: vColor,
+    aria: "Annualised 20-day volatility by ticker",
+    tipRows: r => [{ value: nf.format(Math.round(r.realized_vol_20d_annualised_pct)) + "%", label: "annualised volatility", color: vColor(r) },
+                   { value: r.atr_14_pct.toFixed(1) + "%", label: "avg daily range (ATR 14)" },
+                   { value: price(r.last_close), label: "last close" }] }),
+    () => table([{ h: "Ticker", v: r => r.ticker }, { h: "Last close", num: 1, v: r => price(r.last_close) },
+      { h: "Volatility", num: 1, v: r => nf.format(Math.round(r.realized_vol_20d_annualised_pct)) + "%" },
+      { h: "ATR 14", num: 1, v: r => r.atr_14_pct.toFixed(1) + "%" },
+      { h: "Avg $ volume", num: 1, v: r => money(r.avg_dollar_volume_20d) }], vl));
+
+  // runs
+  $("runs-table").replaceChildren(table([
+    { h: "Finished", v: r => when(r.finished_at) },
+    { h: "Type", v: r => r.mode },
+    { h: "Result", v: r => el("span", { class: r.status === "success" ? "status-ok" : "status-bad" }, r.status === "success" ? "✓ Succeeded" : "✕ Failed" + (r.failed_stage ? ` (${r.failed_stage.split("/").pop() === "quality" ? "quality gate" : r.failed_stage})` : "")) },
+    { h: "Days loaded", num: 1, v: r => int(r.sessions_loaded) },
+    { h: "Records", num: 1, v: r => int(r.rows_extracted) }], data.recent_runs));
+
+  // footer + links
+  if (data.repo_url) $("repo-link").href = data.repo_url;
+  $("foot-source").textContent = synthetic ? "Synthetic demo data. Not investment advice." : "Market data: Polygon.io. Not investment advice.";
+  $("foot-updated").textContent = "Page generated " + when(data.generated_at);
+}
+
+let DATA = null, lastW = 0;
+fetch("data/latest.json", { cache: "no-cache" })
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+  .then(j => { DATA = j; render(j); lastW = innerWidth; })
+  .catch(() => { $("tiles").replaceChildren(el("div", { class: "loading", text: "Results aren’t available yet. The first pipeline run hasn’t published." })); });
+
+// Redraw charts on resize and theme change (they measure their container and read color tokens).
+const redraw = () => { for (const v of Object.values(views)) if (v.showing === "chart") v.drawChart(); };
+let rt; addEventListener("resize", () => { if (!DATA || innerWidth === lastW) return; lastW = innerWidth; clearTimeout(rt); rt = setTimeout(redraw, 120); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => DATA && (render(DATA)));
+</script>
+</body>
+</html>

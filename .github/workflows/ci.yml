@@ -32,3 +32,6 @@ jobs:
       - name: Pipeline smoke run on fixtures
         run: |
           python -m pipeline.run backfill --start "$(date -d '-45 days' +%F)" --end "$(date +%F)"
+
+      - name: Live page export smoke test
+        run: python -m pipeline.export && test -s site/data/latest.json

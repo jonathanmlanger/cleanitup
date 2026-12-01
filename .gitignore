@@ -9,3 +9,5 @@ transform/logs/
 logs/
 .pytest_cache/
 transform/.user.yml
+site/data/
+site/docs/
