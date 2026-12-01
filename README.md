@@ -43,9 +43,9 @@ flowchart LR
 ### 1. Extract (`pipeline/extract.py`)
 * **Source:** Polygon.io's [grouped daily aggregates](https://polygon.io/docs/stocks/get_v2_aggs_grouped_locale_us_market_stocks__date)
   endpoint. One call returns open/high/low/close/volume/VWAP for *every*
-  US-listed and OTC ticker (around 10,000+ rows) for one session. Ticker reference data
+  US-listed and OTC ticker (about 17,000 rows) for one session. Ticker reference data
   (company name, security type, exchange) comes from `/v3/reference/tickers`
-  and is refreshed weekly.
+  for both the exchange-listed (`stocks`) and `otc` markets, refreshed weekly.
 * **Schedule:** GitHub Actions cron, Tuesday to Saturday at 11:17 UTC, for the
   previous session.
 * **Self-healing:** every daily run checks the last 7 days and re-pulls any

@@ -22,6 +22,10 @@ on:
       end:
         description: "backfill only: last date (YYYY-MM-DD)"
         required: false
+      refresh_tickers:
+        description: "Re-download ticker reference data now (normally weekly)"
+        type: boolean
+        default: false
 
 # Never let two runs write to the warehouse at once.
 concurrency:
@@ -60,13 +64,14 @@ jobs:
           DATE: ${{ inputs.date }}
           START: ${{ inputs.start }}
           END: ${{ inputs.end }}
+          REFRESH: ${{ inputs.refresh_tickers && '--refresh-tickers' || '' }}
         run: |
           if [ "$MODE" = "backfill" ]; then
-            python -m pipeline.run backfill --start "$START" --end "$END"
+            python -m pipeline.run $REFRESH backfill --start "$START" --end "$END"
           elif [ -n "$DATE" ]; then
-            python -m pipeline.run daily --date "$DATE"
+            python -m pipeline.run $REFRESH daily --date "$DATE"
           else
-            python -m pipeline.run daily
+            python -m pipeline.run $REFRESH daily
           fi
 
       # ---- Live results page (GitHub Pages) -------------------------------

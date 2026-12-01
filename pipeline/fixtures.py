@@ -138,12 +138,16 @@ class FixtureClient:
         return {"queryCount": len(results), "resultsCount": len(results), "adjusted": True,
                 "results": results, "status": "OK", "request_id": f"fixture-{trading_date}"}
 
-    def ticker_pages(self) -> Iterator[dict[str, Any]]:
+    def ticker_pages(self, market: str) -> Iterator[dict[str, Any]]:
         names = {"CS": "Common Stock", "OS": "Ordinary Shares", "ETF": "Exchange Traded Fund",
                  "WARRANT": "Warrant", "UNIT": "Unit"}
-        rows = [{"ticker": t, "name": f"{t.title()} Holdings ({names[k]})", "market": "stocks",
-                 "locale": "us", "primary_exchange": "OTC" if k == "OS" else "XNAS", "type": k,
+        # Like the real API, OTC securities live in a separate "otc" market and
+        # usually carry no primary exchange.
+        rows = [{"ticker": t, "name": f"{t.title()} Holdings ({names[k]})",
+                 "market": "otc" if k == "OS" else "stocks", "locale": "us",
+                 "primary_exchange": None if k == "OS" else "XNAS", "type": k,
                  "active": True, "currency_name": "usd"} for t, *_, k in UNIVERSE]
+        rows = [r for r in rows if r["market"] == market]
         # Real reference data is paged; mimic that with two pages.
         yield {"status": "OK", "results": rows[:10], "count": 10, "next_url": "fixture://page2"}
         yield {"status": "OK", "results": rows[10:], "count": len(rows) - 10}

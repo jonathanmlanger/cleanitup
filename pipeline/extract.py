@@ -91,10 +91,11 @@ class PolygonClient:
         url = f"{self.settings.api_base_url}/v2/aggs/grouped/locale/us/market/stocks/{trading_date.isoformat()}"
         return self._get(url, {"adjusted": "true", "include_otc": "true"})
 
-    def ticker_pages(self) -> Iterator[dict[str, Any]]:
-        """Reference data for all active stock tickers, one page (<=1000 rows) at a time."""
+    def ticker_pages(self, market: str) -> Iterator[dict[str, Any]]:
+        """Reference data for all active tickers in one market ("stocks" = exchange-listed,
+        "otc" = over-the-counter), one page (<=1000 rows) at a time."""
         url: str | None = f"{self.settings.api_base_url}/v3/reference/tickers"
-        params: dict[str, Any] | None = {"market": "stocks", "active": "true", "limit": 1000}
+        params: dict[str, Any] | None = {"market": market, "active": "true", "limit": 1000}
         while url:
             page = self._get(url, params)
             yield page

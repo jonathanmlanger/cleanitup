@@ -17,7 +17,7 @@ select
     r.company_name,
     coalesce(r.security_type, 'UNKNOWN')             as security_type,
     r.primary_exchange,
-    coalesce(r.primary_exchange in ('OTC', 'OTCM'), false) as is_otc,
+    coalesce(r.market = 'otc' or r.primary_exchange in ('OTC', 'OTCM'), false) as is_otc,
     r.ticker is not null                             as in_reference_data,
     p.first_seen,
     p.last_seen

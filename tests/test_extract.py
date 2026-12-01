@@ -94,7 +94,8 @@ def test_follows_pagination_cursor(make_client):
     pages = [FakeResponse(200, {"status": "OK", "results": [1], "next_url": "https://x/next?cursor=abc"}),
              FakeResponse(200, {"status": "OK", "results": [2]})]
     client, session, _ = make_client(pages)
-    assert len(list(client.ticker_pages())) == 2
+    assert len(list(client.ticker_pages("otc"))) == 2
+    assert session.calls[0][1]["market"] == "otc"
     assert session.calls[1][0] == "https://x/next?cursor=abc"
 
 

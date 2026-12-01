@@ -105,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--source", choices=["polygon", "fixture"], help="override PIPELINE_SOURCE")
     parser.add_argument("--skip-dbt", action="store_true", help="extract and load only")
+    parser.add_argument("--refresh-tickers", action="store_true",
+                        help="re-download ticker reference data now instead of waiting for the weekly refresh")
     sub = parser.add_subparsers(dest="command", required=True)
     daily = sub.add_parser("daily")
     daily.add_argument("--date", help="YYYY-MM-DD; default = last completed session + any gaps")
@@ -135,10 +137,14 @@ def main(argv: list[str] | None = None) -> int:
             total_rows += n
             log.info("Landed %s: %d rows%s", d, n, " (no session: weekend/holiday)" if n == 0 else "")
 
-        if load.tickers_are_stale(con, settings.ticker_refresh_days):
-            for i, page in enumerate(client.ticker_pages(), start=1):
-                load.land_ticker_page(con, run_id, settings.source, i, page)
-            log.info("Refreshed ticker reference data")
+        if args.refresh_tickers or load.tickers_are_stale(con, settings.ticker_refresh_days):
+            # Exchange-listed and OTC securities are separate markets in the API.
+            page_no = 0
+            for market in ("stocks", "otc"):
+                for page in client.ticker_pages(market):
+                    page_no += 1
+                    load.land_ticker_page(con, run_id, settings.source, page_no, page)
+            log.info("Refreshed ticker reference data (%d pages)", page_no)
     except Exception as exc:  # ExtractError, warehouse errors, anything: record and stop
         log.exception("Extract failed")
         load.finish_run(con, run_id, "failed", landed, total_rows, stage, str(exc))
