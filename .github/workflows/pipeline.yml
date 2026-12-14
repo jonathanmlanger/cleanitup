@@ -109,6 +109,19 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Close incident issues resolved by this run
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        # One issue per outage: while it's open, repeat failures comment on it;
+        # once a run succeeds it closes, so the next outage opens a new issue
+        # (and a new email) instead of a quiet comment on an old thread.
+        run: |
+          for n in $(gh issue list --label pipeline-failure --state open --json number --jq '.[].number'); do
+            gh issue close "$n" --comment "Resolved: $RUN_URL succeeded."
+          done
+
       - name: Open (or update) an incident issue
         if: failure()
         env:

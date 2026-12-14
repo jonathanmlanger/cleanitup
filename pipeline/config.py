@@ -35,6 +35,6 @@ def load_settings(source_override: str | None = None) -> Settings:
         api_base_url=os.getenv("POLYGON_BASE_URL", "https://api.polygon.io").rstrip("/"),
         min_seconds_between_calls=float(os.getenv("POLYGON_MIN_SECONDS_BETWEEN_CALLS", "12.5")),
         warehouse_path=os.getenv("WAREHOUSE_PATH", str(REPO_ROOT / "data" / "warehouse.duckdb")),
-        lookback_days=int(os.getenv("LOOKBACK_DAYS", "7")),
+        lookback_days=int(os.getenv("LOOKBACK_DAYS", "30")),
         ticker_refresh_days=int(os.getenv("TICKER_REFRESH_DAYS", "7")),
     )

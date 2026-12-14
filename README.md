@@ -48,7 +48,7 @@ flowchart LR
   for both the exchange-listed (`stocks`) and `otc` markets, refreshed weekly.
 * **Schedule:** GitHub Actions cron, Tuesday to Saturday at 11:17 UTC, for the
   previous session.
-* **Self-healing:** every daily run checks the last 7 days and re-pulls any
+* **Self-healing:** every daily run checks the last 30 days and re-pulls any
   session that never landed (for example, after a GitHub outage). Missed runs
   fix themselves without anyone noticing.
 * **Polite client:** throttles to the free tier's 5 calls/minute, honours
@@ -127,7 +127,8 @@ Locally and in CI the same code writes to a DuckDB file instead; only
 | A scheduled run is missed or fails | The next daily run detects the gap and back-fills it automatically. |
 | Individual bad records | Quarantined with reasons; the rest of the day is published. |
 | Systemic bad data (>5% rejects, truncated response) | **Write, audit, publish:** the gate runs *before* the marts are rebuilt, so dashboards keep the last good day. The quarantine and scorecard still refresh so you can see what went wrong. |
-| Any failure | Workflow exits non-zero, then GitHub emails the owner, and an issue labelled `pipeline-failure` is opened (or commented on if one is already open). Run status, failed stage and error are recorded in `raw.pipeline_runs`; dbt results are uploaded as a build artifact. |
+| Any failure | Workflow exits non-zero, then GitHub emails the owner, and an issue labelled `pipeline-failure` is opened (or commented on while that outage is still open). The next successful run closes it automatically, so each outage gets its own issue. Run status, failed stage and error are recorded in `raw.pipeline_runs`; dbt results are uploaded as a build artifact. |
+| The pipeline can't run at all (e.g. the warehouse account lapses) | The results page checks its own age in the visitor's browser. If the newest data is more than 2 trading days old, it replaces the "last run succeeded" banner with an out-of-date warning, so a dead pipeline can't look healthy. |
 | Two runs at once | A GitHub Actions `concurrency` group serialises them. |
 | Recovery | Re-run the workflow (optionally with the failed date). Raw is append-only and staging takes the latest copy, so re-runs are always safe. |
 

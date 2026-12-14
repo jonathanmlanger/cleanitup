@@ -278,6 +278,20 @@ const dayFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric"
 const longDay = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const d = (iso) => (iso ? new Date(iso + "T00:00:00Z") : null);
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "–");
+// Trading days (weekdays) that have closed since `iso` and aren't published yet.
+// Counts weekdays after that session up to yesterday (today's session may still
+// be in progress or awaiting the morning run). Holidays count too, which is
+// why the threshold allows some slack.
+const STALE_AFTER_TRADING_DAYS = 2;
+function tradingDaysBehind(iso, now = new Date()) {
+  if (!iso) return 0;
+  const day = d(iso), end = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  let n = 0;
+  for (let t = new Date(day.getTime() + 864e5); t < end; t = new Date(t.getTime() + 864e5)) {
+    const w = t.getUTCDay(); if (w !== 0 && w !== 6) n++;
+  }
+  return n;
+}
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 // ---------- tooltip ----------
@@ -422,7 +436,15 @@ function render(data) {
   const st = $("status"); st.replaceChildren();
   if (synthetic) st.append(el("div", { class: "banner note", role: "note" }, el("span", { class: "icon", "aria-hidden": "true", text: "i" }),
     el("div", {}, el("strong", { text: "Demo data. " }), "This build uses synthetic prices with realistic defects injected, so every ticker starts with ZZ. The live version runs the same code against the real market feed.")));
-  if (run.status === "success") {
+  // Freshness is checked here in the visitor's browser, not by the pipeline,
+  // so the warning still appears when the pipeline can't run at all.
+  const behind = tradingDaysBehind(pub.latest_published_session);
+  if (!synthetic && behind > STALE_AFTER_TRADING_DAYS) {
+    st.append(el("div", { class: "banner bad", role: "alert" }, el("span", { class: "icon", "aria-hidden": "true", text: "!" }),
+      el("div", {}, el("strong", { text: "This data is out of date. " }),
+        `The newest data is from ${pubDay}, ${behind} trading days ago. The pipeline hasn’t published since ${when(run.finished_at || data.generated_at)}, so treat these numbers as historical.`,
+        el("span", { class: "sub", text: "This check runs in your browser, so it catches an outage even when the pipeline itself can’t report one." }))));
+  } else if (run.status === "success") {
     st.append(el("div", { class: "banner good", role: "status" }, el("span", { class: "icon", "aria-hidden": "true", text: "✓" }),
       el("div", {}, el("strong", { text: "Last run succeeded. " }), `${when(run.finished_at)}. Showing data for ${pubDay}.`)));
   } else if (run.status === "failed") {
